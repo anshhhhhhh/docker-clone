@@ -57,3 +57,47 @@ void Isolation::add_pid_to_cgroup(pid_t pid){
 void Isolation::cleanup_cgroup(){
     rmdir(cgroup_path_.c_str());//best effort cleanup
 }
+
+int Isolation::trampoline(void* raw_args){
+    auto* args = static_cast<TrampolineArgs*>(raw_args);
+
+    char buf;   
+    read(args->sync_read_fd, &buf, 1);
+    close(args->sync_read_fd);
+
+    sethostname(args->hostname.c_str(), args->hostname.size());
+    int result = args->func(args->arg);
+    delete args;
+    return result;
+}
+
+pid_t Isolation::launch(int (*child_func)(void*), void* arg){
+    if(pipe(sync_pipe_) != 0)throw std::runtime_error("failed to create sync pipe");
+
+    stack_  = new char[STACK_SIZE];
+     
+    auto* args =  new TrampolineArgs{
+        child_func,
+        arg,
+        sync_pipe_[0],
+        config_.hostname
+    };
+
+    int flags = CLONE_NEWPID | CLONE_NEWUTS | CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWIPC | SIGCHLD;
+
+    child_pid_ = clone(trampoline, stack_ + STACK_SIZE, flags, args);
+
+    add_pid_to_cgroup(child_pid_);
+
+    char go = 'g';
+    write(sync_pipe_[1], &go, 1);
+    close(sync_pipe_[1]);
+    close(sync_pipe_[0]);
+    return child_pid_;
+}
+
+int Isolation::wait(){
+    int status = 0;
+    waitpid(child_pid_, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
