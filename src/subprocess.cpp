@@ -2,6 +2,8 @@
 
 int executeAsChild(const char* command, char* args[])
 {
+
+    Isolate isolation;
     pid_t pid = fork();
 
     if (pid < 0) {
@@ -11,6 +13,8 @@ int executeAsChild(const char* command, char* args[])
 
     if (pid == 0) {
 
+        isolation._copy_binary(command);
+        isolation._enter_jail();
         execvp(command, args);
         _exit(errno);
     }
@@ -19,6 +23,8 @@ int executeAsChild(const char* command, char* args[])
     int status;
 
     pid_t waited_pid = waitpid(pid, &status, 0);
+
+    isolation._remove_root();
 
     if (waited_pid < 0) {
         std::cerr << "[Fatal Error] waitpid Failure\n";

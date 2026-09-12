@@ -4,5 +4,5 @@
 #include <unistd.h>
 #include <cerrno>
 #include <iostream>
-
+#include "fileisolation.h"
 int executeAsChild(const char* command, char* args[]);
